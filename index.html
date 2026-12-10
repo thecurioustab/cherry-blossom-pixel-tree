@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pixel Cherry Blossom</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #ffffff; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  .hint {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    font: 13px/1.2 system-ui, sans-serif; color: #b05a7a; opacity: .75;
+    pointer-events: none; letter-spacing: .02em;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hint">move your cursor through the tree</div>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  // ---------- seeded random so the tree looks the same every load ----------
+  let seed = 20261207;
+  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const pick = arr => arr[Math.floor(rand() * arr.length)];
+
+  const COLS = 50, ROWS = 76;
+  const PINKS  = ['#f7a1c4', '#f48fb1', '#ec6f9c', '#e75b8f', '#f9b9d2', '#d94c80', '#fbc8dc', '#f283ad'];
+  const BARK   = ['#5a1e1e', '#6b2525', '#4a1515', '#7a2d2a'];
+  const GRASS  = ['#6aa84f', '#7cb342', '#558b2f', '#8bc34a'];
+  const WHITE  = '#fff3f8', GOLD = '#f5c542';
+
+  const cells = new Map();            // "x,y" -> color
+  const set = (x, y, c) => {
+    x = Math.round(x); y = Math.round(y);
+    if (x >= 0 && y >= 0 && x < COLS && y < ROWS) cells.set(x + ',' + y, c);
+  };
+  const has = (x, y) => cells.has(Math.round(x) + ',' + Math.round(y));
+
+  // ---------- canopy: union of noisy blobs ----------
+  const blobs = [
+    [25, 24, 14, 11], [14, 27, 9, 8], [36, 27, 9, 8], [20, 16, 9, 7], [31, 16, 9, 7],
+    [8, 31, 6, 5], [42, 31, 6, 5], [25, 32, 12, 6], [25, 11, 7, 4]
+  ];
+  const inCanopy = (x, y) => blobs.some(([cx, cy, rx, ry]) => {
+    const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+    return d < 1 + (rand() - 0.5) * 0.35;
+  });
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++)
+      if (inCanopy(x, y)) set(x, y, pick(PINKS));
+
+  // ragged edge: loose pixels around the rim
+  for (let i = 0; i < 140; i++) {
+    const [cx, cy, rx, ry] = pick(blobs);
+    const a = rand() * Math.PI * 2, r = 1 + rand() * 0.25;
+    const x = cx + Math.cos(a) * rx * r, y = cy + Math.sin(a) * ry * r;
+    if (!has(x, y)) set(x, y, pick(PINKS));
+  }
+
+  // ---------- trunk ----------
+  const trunkTop = 40, trunkBottom = 66;
+  const trunkX = y => 22 + Math.sin((trunkBottom - y) / 9) * 2.2 + (trunkBottom - y) * 0.12;
+  for (let y = trunkTop; y <= trunkBottom; y++) {
+    const t = (y - trunkTop) / (trunkBottom - trunkTop);
+    const half = 1.2 + t * 1.6 + (y > trunkBottom - 3 ? (y - (trunkBottom - 3)) * 1.1 : 0);
+    const cx = trunkX(y);
+    for (let x = Math.floor(cx - half); x <= Math.ceil(cx + half); x++) {
+      const edge = Math.abs(x - cx) > half - 0.8;
+      set(x, y, edge ? BARK[2] : pick(BARK));
+    }
+  }
+
+  // ---------- branches (recursive), drawn through the canopy ----------
+  const branchCells = [];
+  function branch(x, y, angle, len, width, depth) {
+    const steps = Math.round(len);
+    for (let i = 0; i < steps; i++) {
+      x += Math.cos(angle); y += Math.sin(angle);
+      angle += (rand() - 0.5) * 0.25;
+      for (let w = 0; w < width; w++) {
+        branchCells.push([x + w * Math.sin(angle) * 0.9, y - w * Math.cos(angle) * 0.4]);
+      }
+    }
+    if (depth > 0) {
+      const n = depth > 2 ? 3 : 2;
+      for (let i = 0; i < n; i++) {
+        const spread = (i - (n - 1) / 2) * 0.75 + (rand() - 0.5) * 0.3;
+        branch(x, y, angle + spread, len * (0.6 + rand() * 0.15), Math.max(1, width - 1), depth - 1);
+      }
+    }
+  }
+  const topX = trunkX(trunkTop);
+  branch(topX, trunkTop, -Math.PI / 2 - 0.65, 8, 2, 3);
+  branch(topX, trunkTop, -Math.PI / 2 + 0.6, 8, 2, 3);
+  branch(topX, trunkTop, -Math.PI / 2 + 0.05, 9, 2, 3);
+  branchCells.forEach(([x, y]) => { if (rand() < 0.9) set(x, y, pick(BARK)); });
+
+  // blossoms partly covering the branches
+  for (const [x, y] of branchCells) if (rand() < 0.22) set(x, y, pick(PINKS));
+
+  // flower details: little white petals with gold centres
+  for (let i = 0; i < 70; i++) {
+    const [cx, cy, rx, ry] = pick(blobs);
+    const x = Math.round(cx + (rand() - 0.5) * rx * 1.6);
+    const y = Math.round(cy + (rand() - 0.5) * ry * 1.6);
+    const c = cells.get(x + ',' + y);
+    if (c && PINKS.includes(c)) set(x, y, rand() < 0.3 ? GOLD : WHITE);
+  }
+
+  // ---------- grass & roots ----------
+  for (let x = 8; x <= 43; x++) {
+    const base = 67 + (rand() < 0.3 ? -1 : 0);
+    const thick = x < 11 || x > 40 ? 1 : 2;
+    for (let y = base; y < 67 + thick; y++) {
+      if (!has(x, y) || y >= 67) set(x, y, rand() < 0.15 ? pick(PINKS) : pick(GRASS));
+    }
+  }
+  for (let i = 0; i < 6; i++) set(17 + i * 2.2, 66, BARK[0]);
+
+  // ---------- fallen petals scattered around ----------
+  for (let i = 0; i < 26; i++) {
+    const x = 2 + rand() * (COLS - 4), y = 38 + rand() * 28;
+    if (!has(x, y) && Math.abs(x - trunkX(Math.min(y, trunkBottom))) > 4) set(x, y, pick(PINKS));
+  }
+
+  // ---------- particles ----------
+  const parts = [];
+  for (const [k, color] of cells) {
+    const [gx, gy] = k.split(',').map(Number);
+    parts.push({ gx, gy, color, x: 0, y: 0, vx: 0, vy: 0, hx: 0, hy: 0 });
+  }
+
+  // drifting petals (ambient)
+  const drifters = Array.from({ length: 10 }, () => ({
+    gx: rand() * COLS, gy: rand() * ROWS, sp: 0.02 + rand() * 0.03, ph: rand() * 6, color: pick(PINKS)
+  }));
+
+  let cell = 10, ox = 0, oy = 0, W = 0, H = 0, dpr = 1;
+  function layout() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cell = Math.max(4, Math.floor(Math.min(W / (COLS + 2), H / (ROWS + 2))));
+    ox = Math.floor((W - COLS * cell) / 2);
+    oy = Math.floor((H - ROWS * cell) / 2);
+    for (const p of parts) {
+      p.hx = ox + p.gx * cell; p.hy = oy + p.gy * cell;
+      p.x = p.hx; p.y = p.hy; p.vx = p.vy = 0;
+    }
+  }
+  window.addEventListener('resize', layout);
+  layout();
+
+  // ---------- pointer ----------
+  const mouse = { x: -9999, y: -9999, active: false };
+  const move = (x, y) => { mouse.x = x; mouse.y = y; mouse.active = true; };
+  window.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+  window.addEventListener('mouseleave', () => { mouse.active = false; });
+  window.addEventListener('touchmove', e => { const t = e.touches[0]; move(t.clientX, t.clientY); }, { passive: true });
+  window.addEventListener('touchend', () => { mouse.active = false; });
+
+  // ---------- draw ----------
+  function drawGrid() {
+    ctx.strokeStyle = '#d9d9d9';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const sx = ((ox % cell) + cell) % cell, sy = ((oy % cell) + cell) % cell;
+    for (let x = sx; x <= W; x += cell) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+    for (let y = sy; y <= H; y += cell) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
+    ctx.stroke();
+  }
+
+  const SPRING = 0.06, DAMP = 0.82;
+  function frame(t) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    drawGrid();
+
+    const R = cell * 5.5, R2 = R * R, PUSH = cell * 0.9;
+    for (const p of parts) {
+      if (mouse.active) {
+        const cx = p.x + cell / 2, cy = p.y + cell / 2;
+        const dx = cx - mouse.x, dy = cy - mouse.y, d2 = dx * dx + dy * dy;
+        if (d2 < R2) {
+          const d = Math.sqrt(d2) || 1;
+          const f = (1 - d / R) * PUSH;
+          p.vx += (dx / d) * f; p.vy += (dy / d) * f;
+        }
+      }
+      p.vx = (p.vx + (p.hx - p.x) * SPRING) * DAMP;
+      p.vy = (p.vy + (p.hy - p.y) * SPRING) * DAMP;
+      p.x += p.vx; p.y += p.vy;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x + 1, p.y + 1, cell - 1, cell - 1);
+    }
+
+    for (const d of drifters) {
+      d.gy += d.sp; d.gx += Math.sin(t / 900 + d.ph) * 0.02 + 0.006;
+      if (d.gy > ROWS) { d.gy = -1; d.gx = rand() * COLS; }
+      const s = cell * 0.7;
+      ctx.globalAlpha = 0.8;
+      ctx.fillStyle = d.color;
+      ctx.fillRect(ox + d.gx * cell, oy + d.gy * cell, s, s);
+      ctx.globalAlpha = 1;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

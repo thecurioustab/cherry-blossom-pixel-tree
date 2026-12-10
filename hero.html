@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom — Pixel Hero</title>
+<style>
+  :root {
+    --ink: #fff4f8;
+    --muted: #c9a9b7;
+    --pink: #e75b8f;
+    --pink-dark: #c9406f;
+    --bg: #000000;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; min-height: 100vh; overflow: hidden; }
+  .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .nav {
+    position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+    padding: 22px clamp(20px, 5vw, 64px);
+  }
+  .logo { font-weight: 800; font-size: 20px; letter-spacing: .02em; display: flex; align-items: center; gap: 10px; }
+  .logo i { width: 14px; height: 14px; background: var(--pink); display: inline-block;
+    box-shadow: 14px 0 0 #f7a1c4, 0 14px 0 #f9b9d2, 14px 14px 0 var(--pink-dark); margin-right: 14px; margin-bottom: 14px; }
+  .nav ul { list-style: none; display: flex; gap: 28px; margin: 0; padding: 0; }
+  .nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+  .nav a:hover { color: var(--pink); }
+
+  .content {
+    position: relative; z-index: 2; pointer-events: none;
+    max-width: 560px; padding: 8vh clamp(20px, 5vw, 64px) 0;
+  }
+  .content > * { pointer-events: auto; }
+  .tag {
+    display: inline-block; font-size: 13px; font-weight: 600; color: var(--pink-dark);
+    background: #3a1324; padding: 6px 12px; border-radius: 999px; margin-bottom: 22px;
+  }
+  h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1.02; margin: 0 0 20px; letter-spacing: -0.03em; }
+  h1 span { color: var(--pink); }
+  .lead { font-size: 18px; line-height: 1.6; color: var(--muted); margin: 0 0 34px; max-width: 460px; }
+  .ctas { display: flex; gap: 14px; flex-wrap: wrap; }
+  .btn {
+    font: 600 16px/1 inherit; font-family: inherit; padding: 16px 26px; border-radius: 4px; cursor: pointer;
+    text-decoration: none; border: 2px solid var(--ink); transition: transform .15s, box-shadow .15s;
+  }
+  .btn.primary { background: var(--pink); color: #fff; border-color: var(--pink-dark); box-shadow: 4px 4px 0 var(--pink-dark); }
+  .btn.ghost { background: #000; color: var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+  .btn:hover { transform: translate(-2px, -2px); }
+  .btn.primary:hover { box-shadow: 6px 6px 0 var(--pink-dark); }
+  .btn.ghost:hover { box-shadow: 6px 6px 0 var(--ink); }
+  .hint { margin-top: 28px; font-size: 13px; color: #a26c84; }
+
+  @media (max-width: 900px) {
+    .nav ul { display: none; }
+    .content { text-align: center; margin: 0 auto; padding-top: 4vh; }
+    .lead { margin-left: auto; margin-right: auto; }
+    .ctas { justify-content: center; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<section class="hero" id="hero">
+  <canvas id="bloom"></canvas>
+
+  <nav class="nav">
+    <div class="logo"><i></i>Bloom</div>
+    <ul>
+      <li><a href="#">Features</a></li>
+      <li><a href="#">Pricing</a></li>
+      <li><a href="#">About</a></li>
+    </ul>
+  </nav>
+
+  <div class="content">
+    <div class="tag">🌸 Spring release is here</div>
+    <h1>Let your ideas <span>bloom</span>.</h1>
+    <p class="lead">A calm, pixel-perfect space to plan, grow and share your work, one small square at a time.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#">Get started</a>
+      <a class="btn ghost" href="#">See how it works</a>
+    </div>
+    <p class="hint">Psst, move your cursor through the tree →</p>
+  </div>
+</section>
+
+<script>
+/* Pixel cherry blossom with cursor gap.
+   Usage: PixelBlossom(canvasElement, containerElement) */
+function PixelBlossom(canvas, host) {
+  const ctx = canvas.getContext('2d');
+
+  let seed = 20261207;
+  const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const pick = arr => arr[Math.floor(rand() * arr.length)];
+
+  const COLS = 50, ROWS = 76;
+  const PINKS = ['#f7a1c4', '#f48fb1', '#ec6f9c', '#e75b8f', '#f9b9d2', '#d94c80', '#fbc8dc', '#f283ad'];
+  const BARK  = ['#8a3b34', '#9c4a3f', '#6e2b26', '#a85a4a'];
+  const GRASS = ['#6aa84f', '#7cb342', '#558b2f', '#8bc34a'];
+  const WHITE = '#fff3f8', GOLD = '#f5c542';
+
+  // ----- build the tree on a grid -----
+  const cells = new Map();
+  const set = (x, y, c) => { x = Math.round(x); y = Math.round(y);
+    if (x >= 0 && y >= 0 && x < COLS && y < ROWS) cells.set(x + ',' + y, c); };
+  const has = (x, y) => cells.has(Math.round(x) + ',' + Math.round(y));
+
+  const blobs = [[25,24,14,11],[14,27,9,8],[36,27,9,8],[20,16,9,7],[31,16,9,7],[8,31,6,5],[42,31,6,5],[25,32,12,6],[25,11,7,4]];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++)
+    if (blobs.some(([cx,cy,rx,ry]) => ((x-cx)/rx)**2 + ((y-cy)/ry)**2 < 1 + (rand()-0.5)*0.35)) set(x, y, pick(PINKS));
+  for (let i = 0; i < 140; i++) {
+    const [cx,cy,rx,ry] = pick(blobs), a = rand()*Math.PI*2, r = 1 + rand()*0.25;
+    const x = cx + Math.cos(a)*rx*r, y = cy + Math.sin(a)*ry*r;
+    if (!has(x, y)) set(x, y, pick(PINKS));
+  }
+
+  const trunkTop = 40, trunkBottom = 66;
+  const trunkX = y => 22 + Math.sin((trunkBottom - y) / 9) * 2.2 + (trunkBottom - y) * 0.12;
+  for (let y = trunkTop; y <= trunkBottom; y++) {
+    const t = (y - trunkTop) / (trunkBottom - trunkTop);
+    const half = 1.2 + t*1.6 + (y > trunkBottom - 3 ? (y - (trunkBottom - 3)) * 1.1 : 0);
+    const cx = trunkX(y);
+    for (let x = Math.floor(cx - half); x <= Math.ceil(cx + half); x++)
+      set(x, y, Math.abs(x - cx) > half - 0.8 ? BARK[2] : pick(BARK));
+  }
+
+  const branchCells = [];
+  (function grow() {
+    function branch(x, y, angle, len, width, depth) {
+      for (let i = 0; i < Math.round(len); i++) {
+        x += Math.cos(angle); y += Math.sin(angle); angle += (rand() - 0.5) * 0.25;
+        for (let w = 0; w < width; w++) branchCells.push([x + w*Math.sin(angle)*0.9, y - w*Math.cos(angle)*0.4]);
+      }
+      if (depth > 0) {
+        const n = depth > 2 ? 3 : 2;
+        for (let i = 0; i < n; i++)
+          branch(x, y, angle + (i - (n-1)/2)*0.75 + (rand()-0.5)*0.3, len*(0.6 + rand()*0.15), Math.max(1, width-1), depth-1);
+      }
+    }
+    const tx = trunkX(trunkTop);
+    branch(tx, trunkTop, -Math.PI/2 - 0.65, 8, 2, 3);
+    branch(tx, trunkTop, -Math.PI/2 + 0.6, 8, 2, 3);
+    branch(tx, trunkTop, -Math.PI/2 + 0.05, 9, 2, 3);
+  })();
+  branchCells.forEach(([x, y]) => { if (rand() < 0.9) set(x, y, pick(BARK)); });
+  branchCells.forEach(([x, y]) => { if (rand() < 0.22) set(x, y, pick(PINKS)); });
+
+  for (let i = 0; i < 70; i++) {
+    const [cx,cy,rx,ry] = pick(blobs);
+    const x = Math.round(cx + (rand()-0.5)*rx*1.6), y = Math.round(cy + (rand()-0.5)*ry*1.6);
+    const c = cells.get(x + ',' + y);
+    if (c && PINKS.includes(c)) set(x, y, rand() < 0.3 ? GOLD : WHITE);
+  }
+  for (let x = 8; x <= 43; x++) {
+    const base = 67 + (rand() < 0.3 ? -1 : 0), thick = x < 11 || x > 40 ? 1 : 2;
+    for (let y = base; y < 67 + thick; y++)
+      if (!has(x, y) || y >= 67) set(x, y, rand() < 0.15 ? pick(PINKS) : pick(GRASS));
+  }
+  for (let i = 0; i < 6; i++) set(17 + i*2.2, 66, BARK[0]);
+  for (let i = 0; i < 26; i++) {
+    const x = 2 + rand()*(COLS-4), y = 38 + rand()*28;
+    if (!has(x, y) && Math.abs(x - trunkX(Math.min(y, trunkBottom))) > 4) set(x, y, pick(PINKS));
+  }
+
+  const parts = [...cells].map(([k, color]) => {
+    const [gx, gy] = k.split(',').map(Number);
+    return { gx, gy, color, x: 0, y: 0, vx: 0, vy: 0, hx: 0, hy: 0 };
+  });
+  const drifters = Array.from({ length: 12 }, () => ({
+    gx: rand()*COLS, gy: rand()*ROWS, sp: 0.02 + rand()*0.03, ph: rand()*6, color: pick(PINKS) }));
+
+  // ----- layout: tree on the right on desktop, under the text on mobile -----
+  let cell = 10, ox = 0, oy = 0, W = 0, H = 0;
+  function layout() {
+    const dpr = window.devicePixelRatio || 1;
+    W = host.clientWidth; H = host.clientHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    let areaX, areaY, areaW, areaH;
+    if (W > 900) { areaX = W * 0.48; areaY = 40; areaW = W * 0.5; areaH = H - 60; }
+    else         { areaX = 0; areaY = H * 0.5; areaW = W; areaH = H * 0.5; }
+    cell = Math.max(4, Math.floor(Math.min(areaW / (COLS + 2), areaH / (ROWS + 1))));
+    ox = Math.floor(areaX + (areaW - COLS * cell) / 2);
+    oy = Math.floor(areaY + (areaH - ROWS * cell));
+    for (const p of parts) { p.hx = ox + p.gx*cell; p.hy = oy + p.gy*cell; p.x = p.hx; p.y = p.hy; p.vx = p.vy = 0; }
+  }
+  new ResizeObserver(layout).observe(host);
+  layout();
+
+  // ----- pointer (listens on the whole hero, so it works under the text too) -----
+  const mouse = { x: 0, y: 0, active: false };
+  const move = (cx, cy) => { const r = canvas.getBoundingClientRect(); mouse.x = cx - r.left; mouse.y = cy - r.top; mouse.active = true; };
+  host.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+  host.addEventListener('mouseleave', () => mouse.active = false);
+  host.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  host.addEventListener('touchend', () => mouse.active = false);
+
+  // ----- render loop -----
+  const SPRING = 0.06, DAMP = 0.82;
+  function frame(t) {
+    ctx.clearRect(0, 0, W, H);
+
+    // faint grid
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = ((ox % cell) + cell) % cell; x <= W; x += cell) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+    for (let y = ((oy % cell) + cell) % cell; y <= H; y += cell) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+    ctx.stroke();
+
+    const R = cell * 5.5, R2 = R * R, PUSH = cell * 0.9;
+    for (const p of parts) {
+      if (mouse.active) {
+        const dx = p.x + cell/2 - mouse.x, dy = p.y + cell/2 - mouse.y, d2 = dx*dx + dy*dy;
+        if (d2 < R2) { const d = Math.sqrt(d2) || 1, f = (1 - d/R) * PUSH; p.vx += dx/d*f; p.vy += dy/d*f; }
+      }
+      p.vx = (p.vx + (p.hx - p.x) * SPRING) * DAMP;
+      p.vy = (p.vy + (p.hy - p.y) * SPRING) * DAMP;
+      p.x += p.vx; p.y += p.vy;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x + 1, p.y + 1, cell - 1, cell - 1);
+    }
+
+    ctx.globalAlpha = 0.8;
+    for (const d of drifters) {
+      d.gy += d.sp; d.gx += Math.sin(t/900 + d.ph)*0.02 + 0.006;
+      if (d.gy > ROWS) { d.gy = -1; d.gx = rand()*COLS; }
+      ctx.fillStyle = d.color;
+      ctx.fillRect(ox + d.gx*cell, oy + d.gy*cell, cell*0.7, cell*0.7);
+    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+PixelBlossom(document.getElementById('bloom'), document.getElementById('hero'));
+</script>
+</body>
+</html>
